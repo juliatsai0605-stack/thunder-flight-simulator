@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>雷雨飛行模擬器 — 小型飛機 3D</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0e14; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; top: 14px; left: 14px; z-index: 10; color: #e8ecf4; font-family: "Consolas", monospace; font-size: 15px; line-height: 1.7; background: rgba(10,14,22,0.62); border: 1px solid rgba(140,160,190,0.25); border-radius: 10px; padding: 10px 16px; backdrop-filter: blur(4px); pointer-events: none; min-width: 220px; }
+  #hud .row { display: flex; justify-content: space-between; gap: 18px; }
+  #hud .label { color: #8fa3bd; font-size: 12px; letter-spacing: 1px; }
+  #hud .value { color: #ffd166; font-weight: bold; }
+  #hud .boost { color: #7ee787; }
+  #hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 10; color: #aab6c8; font-size: 12.5px; background: rgba(10,14,22,0.55); padding: 7px 16px; border-radius: 999px; border: 1px solid rgba(140,160,190,0.2); pointer-events: none; white-space: nowrap; }
+  #flash { position: fixed; inset: 0; background: #fff8e6; opacity: 0; pointer-events: none; z-index: 20; transition: opacity 0.35s ease-out; }
+  .overlay { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(8,12,20,0.55) 0%, rgba(5,8,14,0.9) 100%); backdrop-filter: blur(3px); transition: opacity 0.4s ease; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .panel { text-align: center; color: #e8ecf4; max-width: 600px; padding: 40px 44px; background: rgba(12,17,26,0.82); border: 1px solid rgba(140,160,190,0.28); border-radius: 18px; box-shadow: 0 24px 80px rgba(0,0,0,0.6); }
+  .panel h1 { font-size: 34px; letter-spacing: 2px; margin-bottom: 6px; color: #ffd166; text-shadow: 0 0 24px rgba(255,209,102,0.35); }
+  .panel h2 { font-size: 15px; font-weight: normal; color: #8fa3bd; letter-spacing: 4px; margin-bottom: 22px; }
+  .controls { display: grid; grid-template-columns: auto auto; gap: 6px 18px; text-align: left; font-family: "Consolas", monospace; font-size: 13.5px; margin: 0 auto 22px; width: fit-content; color: #c9d4e4; }
+  .controls b { color: #ffd166; font-weight: bold; text-align: right; }
+  .btn { display: inline-block; cursor: pointer; border: none; outline: none; background: linear-gradient(180deg, #ffcf5e, #f0a63c); color: #241a05; font-size: 18px; font-weight: bold; letter-spacing: 2px; padding: 13px 42px; border-radius: 12px; box-shadow: 0 6px 24px rgba(240,166,60,0.4); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .btn:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 10px 32px rgba(240,166,60,0.55); }
+  .stats { display: flex; justify-content: center; gap: 34px; margin: 18px 0 24px; font-family: "Consolas", monospace; }
+  .stats div { text-align: center; }
+  .stats .num { font-size: 26px; color: #ffd166; font-weight: bold; }
+  .stats .cap { font-size: 11px; color: #8fa3bd; letter-spacing: 1px; margin-top: 2px; }
+  #err { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 40; color: #ff8a80; background: rgba(30,10,10,0.9); border: 1px solid #7f2d26; padding: 18px 24px; border-radius: 12px; font-size: 15px; display: none; max-width: 480px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="row"><span class="label">速度 SPEED</span><span class="value" id="speed">0 km/h</span></div>
+  <div class="row"><span class="label">高度 ALT</span><span class="value" id="alt">0 m</span></div>
+  <div class="row"><span class="label">航向 HDG</span><span class="value" id="hdg">000°</span></div>
+  <div class="row"><span class="label">動力 THRUST</span><span class="value boost" id="boost">巡航</span></div>
+</div>
+<div id="hint">W/↑ 拉升　S/↓ 俯衝　A/← D/→ 滾轉　Shift 加速　R 重開　Esc 暫停　M 靜音</div>
+<div id="flash"></div>
+
+<div class="overlay" id="startOverlay">
+  <div class="panel">
+    <h1>雷雨飛行模擬器</h1>
+    <h2>THUNDERSTORM FLIGHT SIMULATOR</h2>
+    <div class="controls">
+      <b>W / ↑</b><span>拉升（抬頭）</span>
+      <b>S / ↓</b><span>俯衝（低頭）</span>
+      <b>A / ←　D / →</b><span>左滾／右滾（帶轉彎）</span>
+      <b>Shift</b><span>加速噴射</span>
+      <b>R</b><span>重新開始　　Esc：暫停　M：靜音</span>
+    </div>
+    <button class="btn" id="startBtn">開始飛行</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="crashOverlay">
+  <div class="panel">
+    <h1 style="color:#ff8a80; text-shadow:0 0 24px rgba(255,138,128,.35)">墜毀</h1>
+    <h2>CRASHED</h2>
+    <div class="stats">
+      <div><div class="num" id="statTime">0s</div><div class="cap">飛行時間</div></div>
+      <div><div class="num" id="statAlt">0m</div><div class="cap">最高高度</div></div>
+    </div>
+    <button class="btn" id="restartBtn">再飛一次（R）</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseOverlay">
+  <div class="panel">
+    <h1 style="font-size:26px; color:#e8ecf4; text-shadow:none">已暫停</h1>
+    <h2>按 Esc 繼續飛行</h2>
+  </div>
+</div>
+
+<div id="err"></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
